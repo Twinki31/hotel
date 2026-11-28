@@ -1,0 +1,42 @@
+[project]
+name = "hotel-service"
+version = "0.1.0"
+description = "Django hotel room and booking service"
+authors = []
+readme = "README.md"
+requires-python = ">=3.12,<4.0"
+dependencies = [
+    "django>=5.2,<6.0",
+    "psycopg[binary]>=3.2,<4.0",
+    "gunicorn>=23.0,<24.0",
+    "pydantic-settings>=2.12,<3.0",
+]
+
+[tool.poetry]
+packages = [
+    { include = "booking", from = "src" },
+    { include = "hotel_service", from = "src" },
+]
+
+[tool.poetry.group.dev.dependencies]
+ruff = "^0.14"
+pytest = "^9.0"
+pytest-django = "^4.11"
+pre-commit = "^4.5"
+
+[build-system]
+requires = ["poetry-core>=2.0"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "hotel_service.test_settings"
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "--strict-markers --disable-warnings"
