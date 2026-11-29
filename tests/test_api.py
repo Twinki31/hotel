@@ -165,6 +165,27 @@ class BookingApiTests(TestCase):
 
 
 class ProtocolTests(TestCase):
+    def test_delete_endpoints_reject_non_integer_json_ids(self):
+        room = Room.objects.create(description="Room", price="100")
+        booking = Booking.objects.create(
+            room=room,
+            date_start=date(2027, 1, 1),
+            date_end=date(2027, 1, 2),
+        )
+        for path, field, record_id in [
+            ("/rooms/delete", "room_id", room.pk),
+            ("/bookings/delete", "booking_id", booking.pk),
+        ]:
+            for invalid_id in (record_id + 0.5, float(record_id), True):
+                with self.subTest(path=path, invalid_id=invalid_id):
+                    response = self.client.post(
+                        path, {field: invalid_id}, content_type="application/json"
+                    )
+                    self.assertEqual(response.status_code, 400)
+                    self.assertIn("error", response.json())
+                    self.assertTrue(Room.objects.filter(pk=room.pk).exists())
+                    self.assertTrue(Booking.objects.filter(pk=booking.pk).exists())
+
     def test_malformed_json_returns_json_error(self):
         response = self.client.post("/rooms/create", "not json", content_type="application/json")
         self.assertEqual(response.status_code, 400)

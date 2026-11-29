@@ -43,12 +43,15 @@ def _request_data(request: HttpRequest) -> dict[str, Any] | None:
 
 
 def _positive_id(value: Any, label: str) -> tuple[int | None, JsonResponse | None]:
+    invalid_id = f"{label} должен быть целым числом больше нуля."
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        return None, _error(invalid_id)
     try:
         parsed = int(value)
-    except (TypeError, ValueError):
-        return None, _error(f"{label} должен быть целым числом больше нуля.")
+    except ValueError:
+        return None, _error(invalid_id)
     if parsed <= 0:
-        return None, _error(f"{label} должен быть целым числом больше нуля.")
+        return None, _error(invalid_id)
     return parsed, None
 
 
