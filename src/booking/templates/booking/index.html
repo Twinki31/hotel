@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hotel Desk</title>
+  <style>
+    :root { color-scheme: light; --ink:#172126; --muted:#66757d; --paper:#f5f1e8; --card:#fffdf8; --accent:#bb563e; --line:#d9d1c3; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.45 system-ui,sans-serif; }
+    header { padding:48px max(24px,calc((100% - 1120px)/2)); background:#18313a; color:white; }
+    h1 { margin:0 0 8px; font:700 clamp(36px,7vw,72px)/.95 Georgia,serif; letter-spacing:-2px; }
+    header p { margin:0; color:#bed0d3; }
+    main { max-width:1120px; margin:32px auto; padding:0 24px 64px; }
+    .forms { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; }
+    section { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:24px; box-shadow:0 8px 26px #3331; }
+    h2 { margin:0 0 18px; font:700 25px Georgia,serif; }
+    form { display:grid; gap:12px; }
+    label { display:grid; gap:5px; color:var(--muted); font-size:14px; }
+    input,textarea,select,button { width:100%; font:inherit; border-radius:9px; border:1px solid var(--line); padding:10px 12px; background:white; }
+    textarea { resize:vertical; min-height:72px; }
+    button { cursor:pointer; border:0; background:var(--accent); color:white; font-weight:700; }
+    button.secondary { background:#31535d; }
+    .toolbar { display:flex; gap:10px; margin-bottom:16px; }
+    .toolbar>* { width:auto; }
+    #rooms { margin-top:20px; }
+    .room { display:grid; grid-template-columns:1fr auto; gap:12px; padding:16px 0; border-top:1px solid var(--line); }
+    .room:first-of-type { border-top:0; }
+    .room h3 { margin:0 0 4px; }
+    .price { font-weight:800; color:var(--accent); }
+    .bookings { grid-column:1/-1; color:var(--muted); font-size:14px; }
+    .booking-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:7px 0; border-top:1px dashed var(--line); }
+    .booking-row button { width:auto; padding:5px 9px; background:#8a4135; }
+    .actions { display:flex; gap:8px; align-items:start; }
+    .actions button { width:auto; padding:7px 10px; }
+    #message { position:fixed; right:20px; bottom:20px; max-width:380px; padding:13px 16px; border-radius:10px; background:#18313a; color:white; box-shadow:0 8px 30px #0004; display:none; }
+    @media(max-width:760px){ .forms{grid-template-columns:1fr} header{padding-top:36px} .room{grid-template-columns:1fr} .actions{grid-column:1} }
+  </style>
+</head>
+<body>
+  <header><h1>Hotel Desk</h1><p>Номера и бронирования — без лишней сложности.</p></header>
+  <main>
+    <div class="forms">
+      <section>
+        <h2>Новый номер</h2>
+        <form id="room-form" novalidate>
+          <label>Описание<textarea name="description" required maxlength="5000"></textarea></label>
+          <label>Цена за ночь<input name="price" type="number" min="0.01" step="0.01" required></label>
+          <button>Добавить номер</button>
+        </form>
+      </section>
+      <section>
+        <h2>Новое бронирование</h2>
+        <form id="booking-form" novalidate>
+          <label>ID номера<input name="room_id" type="number" min="1" required></label>
+          <label>Дата заезда<input name="date_start" type="date" required></label>
+          <label>Дата выезда<input name="date_end" type="date" required></label>
+          <button>Забронировать</button>
+        </form>
+      </section>
+    </div>
+    <section id="rooms">
+      <h2>Каталог номеров</h2>
+      <div class="toolbar">
+        <select id="sort"><option value="created_at">По дате добавления</option><option value="price">По цене</option></select>
+        <select id="order"><option value="asc">По возрастанию</option><option value="desc">По убыванию</option></select>
+        <button class="secondary" id="refresh">Обновить</button>
+      </div>
+      <div id="room-list"></div>
+    </section>
+  </main>
+  <div id="message" role="status"></div>
+  <script>
+    const csrf = () => document.cookie.match(/csrftoken=([^;]+)/)?.[1] || '';
+    let messageTimer;
+    function message(text) {
+      const element = document.querySelector('#message');
+      clearTimeout(messageTimer);
+      element.textContent = text;
+      element.style.display = 'block';
+      messageTimer = setTimeout(() => element.style.display = 'none', 3500);
+    }
+
+    async function api(url, options = {}) {
+      let response;
+      try {
+        response = await fetch(url, {
+          ...options,
+          headers: {'X-CSRFToken': csrf(), ...options.headers},
+        });
+      } catch {
+        throw new Error('Не удалось подключиться к серверу.');
+      }
+
+      let data;
+      try {
+        data = await response.json();
+      } catch {
+        throw new Error('Сервер вернул неожиданный ответ.');
+      }
+      if (!response.ok) {
+        throw new Error(data?.error || `Не удалось выполнить запрос (HTTP ${response.status}).`);
+      }
+      return data;
+    }
+
+    async function deleteRecord(url, fields) {
+      try {
+        await api(url, {method: 'POST', body: new URLSearchParams(fields)});
+        await loadRooms();
+      } catch (error) {
+        message(error.message);
+      }
+    }
+    async function loadBookings(roomId) { return api(`/bookings/list?room_id=${roomId}`); }
+    async function loadRooms() {
+      const sort=document.querySelector('#sort').value, order=document.querySelector('#order').value;
+      const rooms=await api(`/rooms/list?sort_by=${sort}&order=${order}`), root=document.querySelector('#room-list'); root.replaceChildren();
+      if(!rooms.length){ root.textContent='Пока нет ни одного номера.'; return; }
+      for(const room of rooms){
+        const article=document.createElement('article'); article.className='room';
+        const info=document.createElement('div'); const title=document.createElement('h3'); title.textContent=`Номер #${room.room_id}`; const desc=document.createElement('div'); desc.textContent=room.description; info.append(title,desc);
+        const actions = document.createElement('div');
+        actions.className = 'actions';
+        const price = document.createElement('span');
+        price.className = 'price';
+        price.textContent = `${room.price} ₽`;
+        const removeRoom = document.createElement('button');
+        removeRoom.textContent = 'Удалить';
+        removeRoom.onclick = () => {
+          if (confirm(`Удалить номер #${room.room_id} и его брони?`)) {
+            return deleteRecord('/rooms/delete', {room_id: room.room_id});
+          }
+        };
+        actions.append(price, removeRoom);
+        const list=document.createElement('div'); list.className='bookings'; const bookings=await loadBookings(room.room_id);
+        if(!bookings.length) list.textContent='Свободен: броней нет';
+        for (const booking of bookings) {
+          const row = document.createElement('div');
+          row.className = 'booking-row';
+          const dates = document.createElement('span');
+          dates.textContent = `Бронь #${booking.booking_id} · ${booking.date_start} — ${booking.date_end}`;
+          const removeBooking = document.createElement('button');
+          removeBooking.textContent = 'Удалить бронь';
+          removeBooking.onclick = () => deleteRecord('/bookings/delete', {
+            booking_id: booking.booking_id,
+          });
+          row.append(dates, removeBooking);
+          list.append(row);
+        }
+        article.append(info,actions,list); root.append(article);
+      }
+    }
+    document.querySelector('#room-form').onsubmit=async(e)=>{e.preventDefault();try{await api('/rooms/create',{method:'POST',body:new FormData(e.target)});e.target.reset();message('Номер добавлен');await loadRooms();}catch(err){message(err.message)}};
+    document.querySelector('#booking-form').onsubmit=async(e)=>{e.preventDefault();try{await api('/bookings/create',{method:'POST',body:new FormData(e.target)});e.target.reset();message('Бронирование создано');await loadRooms();}catch(err){message(err.message)}};
+    document.querySelector('#refresh').onclick=()=>loadRooms().catch(e=>message(e.message));
+    document.querySelector('#sort').onchange=()=>loadRooms().catch(e=>message(e.message)); document.querySelector('#order').onchange=()=>loadRooms().catch(e=>message(e.message));
+    loadRooms().catch(e=>message(e.message));
+  </script>
+</body>
+</html>
